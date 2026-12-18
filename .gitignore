@@ -13,3 +13,10 @@ Thumbs.db
 # Logs and dependencies (this app has no build dependencies)
 node_modules/
 *.log
+
+# AI / Cloudflare secrets must never be committed
+.dev.vars
+worker/.dev.vars
+.wrangler/
+worker/.wrangler/
+*.secret

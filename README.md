@@ -27,15 +27,20 @@ Cash now Rs. 40,000
 - **Advisor**: chat that answers from your live numbers. Ask
   "Can I afford 10k?", "How much will I have next month?",
   "When should I clear [name]?", or "What should I do on salary day?"
-  It runs locally in the browser, no external AI API is called.
+  Three modes: **Local** (offline, default), **Free Mistral** (Mistral
+  Small 3.1 24B on Cloudflare Workers AI through your own Worker), and
+  **Mistral key** (direct Mistral API, paid). If AI fails, the local
+  advisor answers automatically.
 - **Invest**: save/invest split by risk profile, emergency fund priority,
   SIP projection, and EMI loans in avalanche order (highest interest first).
 - **Quick spend**: log daily spending and cash in hand stays real.
 - **PWA**: installable on iPhone and Android home screens, works offline
   after first load, dark iOS-style UI, safe-area aware.
-- **Private by design**: no account, no server, no tracking. Data is stored
-  only in your browser (`localStorage`) on your device. Export/import a JSON
-  backup to move between devices.
+- **Private by design**: no account and no tracking. Finance data is stored
+  only in your browser (`localStorage`). In AI modes, an anonymized snapshot
+  is sent only when you ask: people become `Person 1`, loans become
+  `Loan 1`, and spend notes are never sent. API keys/passcodes stay in this
+  browser and are excluded from backups.
 
 ## Screenshots
 
@@ -43,7 +48,37 @@ Cash now Rs. 40,000
 | --- | --- | --- |
 | ![Plan](docs/screenshot-plan.jpg) | ![Timeline](docs/screenshot-timeline.jpg) | ![Advisor](docs/screenshot-advisor.jpg) |
 
-Sample data shown. Your real data never leaves your device.
+Sample data shown. In Local mode your real data never leaves your device.
+In AI modes only the anonymized snapshot described above is sent.
+
+
+## Free Mistral advisor setup
+
+Mistral's own Free mode currently includes **no API usage**: a direct
+Mistral API key returns HTTP 402 until prepaid credits/pay-as-you-go or a
+paid plan is enabled. So the free path uses the same Mistral family through
+Cloudflare Workers AI:
+
+1. Deploy the Worker in [`worker/`](worker/README.md). It runs
+   `@cf/mistralai/mistral-small-3.1-24b-instruct`.
+2. Add the Workers AI binding named `AI`.
+3. Set `ALLOWED_ORIGINS` to your GitHub Pages origin, for example
+   `https://YOUR_USERNAME.github.io`, and set a secret
+   `ADVISOR_PASSCODE`.
+4. In the app open **Advisor > AI settings > Free Mistral**, paste the
+   `*.workers.dev` URL and passcode, then **Test connection**.
+
+Cloudflare Workers AI includes 10,000 Neurons/day free, roughly 130-200
+short advisor answers/day for this model. Full dashboard and CLI steps are
+in [`worker/README.md`](worker/README.md).
+
+### Direct Mistral API key mode
+
+Open **Advisor > AI settings > Mistral key** and paste a key from Mistral
+Studio. Default model: `mistral-small-latest`. This is convenient but not
+free. Never put the key in code, GitHub, or a backup file; the app stores
+it only in the current browser. Use an expiring key and clear it from AI
+settings when you stop using it.
 
 ## Make it live on GitHub Pages
 
@@ -62,7 +97,7 @@ Sample data shown. Your real data never leaves your device.
 ### Option B: git commands
 
 ```bash
-cd finance-manager-github
+cd finance-manager
 git init
 git add .
 git commit -m "Finance Manager PWA"
@@ -105,11 +140,13 @@ JavaScript modules, so use a local server or GitHub Pages.
 
 ```bash
 npm test
-# or: node tests/finance.test.mjs
+# finance + AI advisor tests
 ```
 
 Tests cover the timeline math (rent before salary, repayments, reserves),
-amount parsing (`10k`, `1.5 lakh`), advisor answers, and EMI simulation.
+amount parsing (`10k`, `1.5 lakh`), local advisor answers, EMI simulation,
+AI snapshot anonymization, Worker URL handling, Cloudflare/Mistral request
+shapes, and Mistral HTTP 402 handling.
 
 ## Project structure
 
@@ -118,11 +155,14 @@ index.html               App shell, meta tags, CSP
 css/styles.css           Dark iOS-style UI, safe areas, reduced motion
 js/finance.js            Pure finance logic: timeline, score, EMI, parsing
 js/advisor.js            Local chat advisor engine using live numbers
+js/ai-advisor.js         Optional Cloudflare/Mistral AI client + anonymization
 js/app.js                UI rendering, storage, import/export, actions
+worker/src/index.js      Cloudflare Worker running free Mistral Small
+worker/README.md         Free AI setup, passcode, troubleshooting
 manifest.webmanifest     PWA install metadata
 sw.js                    Service worker: offline cache, fast updates
 icons/                   App icons (192, 512, maskable, Apple touch)
-tests/finance.test.mjs   Node tests for the finance logic
+tests/                   Node tests for finance and AI advisor logic
 .github/workflows/       Optional manual GitHub Pages deployment
 ```
 
@@ -132,7 +172,7 @@ tests/finance.test.mjs   Node tests for the finance logic
 - Colors: CSS variables at the top of `css/styles.css`.
 - App name and icons: `manifest.webmanifest` and `icons/`.
 - After changing cached files, bump `CACHE` version in `sw.js`
-  (for example `finance-manager-v2`) so installed apps refresh cleanly.
+  so installed apps refresh cleanly.
 
 ## Notes
 

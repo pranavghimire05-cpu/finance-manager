@@ -1,0 +1,15 @@
+name = "finance-advisor"
+main = "src/index.js"
+compatibility_date = "2026-12-18"
+workers_dev = true
+
+[ai]
+binding = "AI"
+
+[vars]
+# Change this to your exact GitHub Pages origin: scheme + username.github.io
+# Do not include the repository path.
+ALLOWED_ORIGINS = "https://pranavghimire05-cpu.github.io"
+
+# Do not put ADVISOR_PASSCODE here. Add it as a secret:
+# npx wrangler secret put ADVISOR_PASSCODE

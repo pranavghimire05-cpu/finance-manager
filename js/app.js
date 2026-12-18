@@ -5,6 +5,9 @@ import {
   pct, projection, sanitizeProfile, simulateLoans,
 } from "./finance.js";
 import { QUICK_QUESTIONS, advisorOpening, advisorReply } from "./advisor.js";
+import {
+  askAiAdvisor, loadAiSettings, saveAiSettings, testAiConnection,
+} from "./ai-advisor.js";
 
 const STORAGE_KEY = "finance-manager-profile-v1";
 const CHAT_KEY = "finance-manager-chat-v1";
@@ -18,6 +21,11 @@ let setupStep = 0;
 let includeLiving = false;
 let messages = loadMessages();
 let advisorTyping = false;
+let aiSettings = loadAiSettings();
+let aiSettingsOpen = aiSettings.provider !== "local";
+let aiTesting = false;
+let advisorNotice = "";
+let advisorScrollPending = false;
 let deferredInstall = null;
 let toastTimer = null;
 
@@ -457,14 +465,87 @@ function renderTimeline(c, t) {
 function bubbleText(textValue) {
   return esc(textValue).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
 }
+function aiProviderLabel() {
+  if (aiSettings.provider === "cloudflare") return "Free Mistral via Cloudflare";
+  if (aiSettings.provider === "mistral") return "Mistral API key";
+  return "Local advisor";
+}
+
+function renderAiSettings() {
+  const provider = aiSettings.provider;
+  const modeButton = (value, label) => `
+    <button type="button" data-action="ai-provider" data-value="${value}"
+      aria-pressed="${provider === value}">${label}</button>`;
+  let fields = "";
+  if (provider === "local") {
+    fields = `<p class="small ai-note">No network call. Answers are calculated in this browser and work offline.</p>`;
+  } else if (provider === "cloudflare") {
+    fields = `
+      <label class="ai-field"><span>Cloudflare Worker URL</span>
+        <input class="text-input" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+          data-ai-field="workerUrl" value="${esc(aiSettings.workerUrl)}"
+          placeholder="https://finance-advisor.your-name.workers.dev">
+      </label>
+      <label class="ai-field"><span>Advisor passcode</span>
+        <input class="text-input" type="password" autocomplete="off"
+          data-ai-field="workerPasscode" value="${esc(aiSettings.workerPasscode)}"
+          placeholder="Same secret set in Cloudflare">
+      </label>
+      <p class="small ai-note">Runs Mistral Small 3.1 24B on Cloudflare Workers AI free daily allowance. Setup is in <strong>worker/README.md</strong>.</p>`;
+  } else {
+    const models = ["mistral-small-latest", "mistral-medium-latest", "mistral-large-latest"];
+    if (!models.includes(aiSettings.mistralModel)) models.push(aiSettings.mistralModel);
+    fields = `
+      <label class="ai-field"><span>Mistral API key</span>
+        <input class="text-input" type="password" autocomplete="off" spellcheck="false"
+          data-ai-field="mistralApiKey" value="${esc(aiSettings.mistralApiKey)}"
+          placeholder="Paste key from Mistral Studio">
+      </label>
+      <label class="ai-field"><span>Model</span>
+        <select class="select-input" data-ai-field="mistralModel">
+          ${models.map((model) => `<option value="${esc(model)}" ${aiSettings.mistralModel === model ? "selected" : ""}>${esc(model)}</option>`).join("")}
+        </select>
+      </label>
+      <p class="small ai-note"><strong>Not free:</strong> Mistral Free mode has no API usage. This mode needs prepaid credits with pay-as-you-go enabled, or a paid plan. The key is stored only in this browser, never in GitHub or backups.</p>`;
+  }
+
+  return `<section class="card ai-settings" aria-label="AI settings">
+    <div class="ai-settings-head">
+      <div><strong>AI settings</strong><span>${esc(aiProviderLabel())}</span></div>
+      <button type="button" class="text-btn" data-action="toggle-ai-settings">${aiSettingsOpen ? "Hide" : "Show"}</button>
+    </div>
+    ${aiSettingsOpen ? `<div class="ai-settings-body">
+      <div class="segmented" role="group" aria-label="Advisor AI mode">
+        ${modeButton("local", "Local")}
+        ${modeButton("cloudflare", "Free Mistral")}
+        ${modeButton("mistral", "Mistral key")}
+      </div>
+      ${fields}
+      ${provider !== "local" ? `<p class="small ai-note">Privacy: names are replaced with Person 1 / Loan 1 before sending. Spend notes are not sent.</p>
+      <div class="btn-row ai-actions">
+        <button type="button" class="btn btn-soft" data-action="test-ai" ${aiTesting ? "disabled" : ""}>${aiTesting ? "Testing…" : "Test connection"}</button>
+        ${(aiSettings.workerPasscode || aiSettings.mistralApiKey)
+          ? '<button type="button" class="btn btn-ghost" data-action="clear-ai-secrets">Clear saved secrets</button>' : ""}
+      </div>` : ""}
+      ${advisorNotice ? `<p class="small ai-notice" role="status">${esc(advisorNotice)}</p>` : ""}
+    </div>` : ""}
+  </section>`;
+}
+
 function renderAdvisor(c, t) {
   if (!messages.length) {
     messages = [{ role: "advisor", text: advisorOpening(profile, c, t) }];
     saveMessages();
   }
+  const subtitle = aiSettings.provider === "cloudflare"
+    ? "Mistral Small via your free Cloudflare Worker. Names are anonymized before sending."
+    : aiSettings.provider === "mistral"
+      ? "Mistral API using your saved key. Names are anonymized before sending."
+      : "Local advisor. Answers use your live numbers and work offline.";
   return `<main class="advisor-main">
     <h1>Advisor</h1>
-    <p class="subtitle">Meta AI Finance Advisor. Answers use your live numbers in this app.</p>
+    <p class="subtitle">${subtitle}</p>
+    ${renderAiSettings()}
     <div class="chips" aria-label="Quick questions">
       ${QUICK_QUESTIONS.map((q) => `<button type="button" class="chip" data-action="chip" data-question="${esc(q)}">${esc(q)}</button>`).join("")}
       ${t.people.filter((d) => d.name).map((d) =>
@@ -472,14 +553,14 @@ function renderAdvisor(c, t) {
     </div>
     <div class="chat" id="chat" aria-live="polite">
       ${messages.map((m) => `<div class="bubble ${m.role}">${bubbleText(m.text)}</div>`).join("")}
-      ${advisorTyping ? '<div class="bubble advisor typing">Thinking…</div>' : ""}
+      ${advisorTyping ? `<div class="bubble advisor typing">${aiSettings.provider === "local" ? "Thinking…" : "Asking Mistral…"}</div>` : ""}
     </div>
     <p class="small mt-16">General education from your numbers, not personal financial advice.
       <button type="button" data-action="clear-chat" class="text-btn">Clear chat</button></p>
   </main>
   <div class="chat-bar">
     <form class="chat-form" id="chat-form">
-      <input type="text" name="question" maxlength="300" autocomplete="off"
+      <input type="text" name="question" maxlength="500" autocomplete="off"
         placeholder="Ask: Can I afford 10k?" aria-label="Ask the finance advisor">
       <button type="submit" class="send-btn" aria-label="Send question">${icon("send")}</button>
     </form>
@@ -610,7 +691,8 @@ function render() {
     const degrees = clamp(Number(el.dataset.score) || 0, 0, 100) * 3.6;
     el.style.background = `conic-gradient(var(--accent) ${degrees}deg, var(--surface-3) ${degrees}deg)`;
   });
-  if (tab === "advisor" && profile.onboarded) {
+  if (tab === "advisor" && profile.onboarded && advisorScrollPending) {
+    advisorScrollPending = false;
     window.scrollTo({ top: document.body.scrollHeight });
   }
 }
@@ -694,20 +776,63 @@ async function importBackup(file) {
   }
 }
 
-function sendToAdvisor(question) {
-  const clean = question.trim().slice(0, 300);
+async function sendToAdvisor(question) {
+  const clean = String(question || "").trim().slice(0, 500);
   if (!clean || advisorTyping) return;
+  const history = messages.slice(-6);
   messages.push({ role: "user", text: clean });
   advisorTyping = true;
+  advisorNotice = "";
+  advisorScrollPending = true;
   saveMessages();
   render();
-  window.setTimeout(() => {
-    const { c, t } = calcAll();
-    messages.push({ role: "advisor", text: advisorReply(clean, profile, c, t) });
+
+  const { c, t } = calcAll();
+  try {
+    let answer;
+    if (aiSettings.provider === "local") {
+      await new Promise((resolve) => window.setTimeout(resolve, 350));
+      answer = advisorReply(clean, profile, c, t);
+    } else {
+      answer = await askAiAdvisor({
+        settings: aiSettings,
+        question: clean,
+        profile,
+        calc: c,
+        timeline: t,
+        history,
+      });
+    }
+    messages.push({ role: "advisor", text: answer });
+  } catch (error) {
+    advisorNotice = "AI failed, so the local advisor answered instead.";
+    messages.push({
+      role: "advisor",
+      text: `AI unavailable: ${error?.message || "request failed"}\n\nLocal answer:\n${advisorReply(clean, profile, c, t)}`,
+    });
+  } finally {
     advisorTyping = false;
+    advisorScrollPending = true;
     saveMessages();
     render();
-  }, 420);
+  }
+}
+
+async function testAi() {
+  if (aiTesting) return;
+  aiTesting = true;
+  advisorNotice = "Testing connection…";
+  render();
+  try {
+    advisorNotice = await testAiConnection(aiSettings);
+    toast("AI connection OK.");
+  } catch (error) {
+    advisorNotice = error?.message || "Connection test failed.";
+    toast("AI connection failed.");
+  } finally {
+    aiTesting = false;
+    render();
+  }
 }
 
 document.addEventListener("click", (event) => {
@@ -717,6 +842,7 @@ document.addEventListener("click", (event) => {
 
   if (action === "tab") {
     tab = button.dataset.tab;
+    if (tab === "advisor") advisorScrollPending = true;
     render();
     if (tab !== "advisor") window.scrollTo({ top: 0 });
   } else if (action === "go-edit") {
@@ -739,6 +865,8 @@ document.addEventListener("click", (event) => {
   } else if (action === "clear-all") {
     if (window.confirm("Clear all data on this device? Export a backup first if you need it.")) {
       profile = clone(EMPTY_PROFILE); messages = []; saveMessages();
+      aiSettings = saveAiSettings({ provider: "local" });
+      advisorNotice = "";
       setupStep = 0; save(); render(); window.scrollTo({ top: 0 });
     }
   } else if (action === "redo-setup") {
@@ -772,6 +900,21 @@ document.addEventListener("click", (event) => {
     exportBackup();
   } else if (action === "import") {
     importInput.click();
+  } else if (action === "toggle-ai-settings") {
+    aiSettingsOpen = !aiSettingsOpen;
+    render();
+  } else if (action === "ai-provider") {
+    aiSettings = saveAiSettings({ ...aiSettings, provider: button.dataset.value });
+    aiSettingsOpen = true;
+    advisorNotice = "";
+    render();
+  } else if (action === "test-ai") {
+    testAi();
+  } else if (action === "clear-ai-secrets") {
+    aiSettings = saveAiSettings({ ...aiSettings, workerPasscode: "", mistralApiKey: "" });
+    advisorNotice = "Saved passcode and API key cleared from this browser.";
+    render();
+    toast("AI secrets cleared.");
   } else if (action === "chip") {
     sendToAdvisor(button.dataset.question || "");
   } else if (action === "clear-chat") {
@@ -784,7 +927,11 @@ document.addEventListener("click", (event) => {
 
 document.addEventListener("input", (event) => {
   const el = event.target;
-  if (el.matches("[data-field]")) {
+  if (el.matches("[data-ai-field]")) {
+    const field = el.dataset.aiField;
+    aiSettings = saveAiSettings({ ...aiSettings, [field]: el.value });
+    advisorNotice = "";
+  } else if (el.matches("[data-field]")) {
     const field = el.dataset.field;
     let value = Math.max(0, Number(el.value) || 0);
     if (field === "payday" || field === "rentDay") {

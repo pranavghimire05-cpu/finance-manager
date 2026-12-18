@@ -329,3 +329,27 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .normal-weight { font-weight: 400; }
 
 .toggle-row .hint { display: block; color: var(--faint); font-size: 12.5px; margin-top: 2px; }
+
+
+/* AI advisor settings */
+.ai-settings { margin-top: 16px; }
+.ai-settings-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 14px 16px;
+}
+.ai-settings-head strong { display: block; font-size: 15px; }
+.ai-settings-head span { display: block; color: var(--faint); font-size: 12.5px; margin-top: 2px; }
+.ai-settings-body { padding: 0 16px 16px; }
+.ai-field { display: block; margin-top: 14px; }
+.ai-field > span {
+  display: block; color: var(--faint); font-size: 12px; font-weight: 650;
+  margin-bottom: 6px;
+}
+.ai-note { margin: 12px 0 0; }
+.ai-actions { margin-top: 14px; }
+.ai-actions .btn { min-height: 46px; }
+.ai-actions .btn:disabled { opacity: 0.55; }
+.ai-notice {
+  margin: 12px 0 0; padding: 11px 12px; border-radius: 12px;
+  background: var(--surface-2); color: var(--muted);
+}
