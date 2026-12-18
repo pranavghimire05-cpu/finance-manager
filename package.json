@@ -1,12 +1,12 @@
 {
   "name": "finance-manager",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
-  "description": "Private offline-first finance planner with optional free Mistral advisor via Cloudflare Workers AI.",
+  "description": "Personal finance manager PWA for Nepal with local advisor and free GPT-OSS 120B AI updates via Cloudflare Workers AI",
   "scripts": {
-    "test": "node tests/finance.test.mjs && node tests/ai-advisor.test.mjs",
-    "check": "node --check js/app.js && node --check js/finance.js && node --check js/advisor.js && node --check js/ai-advisor.js && node --check worker/src/index.js && node --check sw.js && npm test",
+    "test": "node --test tests/finance.test.mjs tests/ai-advisor.test.mjs tests/worker.test.mjs",
+    "check": "node --check js/finance.js && node --check js/advisor.js && node --check js/ai-advisor.js && node --check js/app.js && node --check sw.js && node --check worker/src/index.js",
     "start": "python3 -m http.server 8080"
   },
   "license": "MIT"

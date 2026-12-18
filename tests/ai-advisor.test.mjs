@@ -3,7 +3,8 @@ import {
   SAMPLE_PROFILE, calcProfile, computeTimeline, sanitizeProfile,
 } from "../js/finance.js";
 import {
-  askAiAdvisor, buildAdvisorPayload, normalizeWorkerUrl,
+  CLOUDFLARE_AI_MODEL, applyAiActions, askAiAdvisor, buildAdvisorPayload,
+  normalizeWorkerUrl, parseAiAdvisorResponse, sanitizeAiActions,
   sanitizeAiSettings, testAiConnection,
 } from "../js/ai-advisor.js";
 
@@ -46,7 +47,7 @@ assert.equal(sanitizeAiSettings({ mistralModel: "bad model!" }).mistralModel, "m
 
 // Cloudflare mode sends anonymized payload and restores names locally.
 let cloudflareBody;
-const cloudflareAnswer = await askAiAdvisor({
+const cloudflareResult = await askAiAdvisor({
   settings: {
     provider: "cloudflare",
     workerUrl: "https://finance-advisor.example.workers.dev",
@@ -58,14 +59,48 @@ const cloudflareAnswer = await askAiAdvisor({
     assert.equal(url, "https://finance-advisor.example.workers.dev/advisor");
     assert.equal(options.headers["X-Advisor-Passcode"], "secret");
     cloudflareBody = JSON.parse(options.body);
-    return jsonResponse({ answer: "Clear Person 2 after the following salary." });
+    return jsonResponse({
+      answer: "Clear Person 2 after the following salary.",
+      model: CLOUDFLARE_AI_MODEL,
+      actions: [
+        { type: "set_person_planned", personLabel: "Person 2", amount: 30000, timing: "now" },
+        { type: "move_to_emergency", amount: 5000, timing: "after_salary" },
+        { type: "pay_person", personLabel: "Person 99", amount: 1000, timing: "now" },
+      ],
+    });
   },
 });
 assert.equal(JSON.stringify(cloudflareBody).includes("Bikash"), false);
-assert.match(cloudflareAnswer, /Clear Bikash/);
+assert.match(cloudflareResult.answer, /Clear Bikash/);
+assert.match(cloudflareResult.answer, /Apply update/);
+assert.equal(cloudflareResult.model, "@cf/openai/gpt-oss-120b");
+assert.equal(cloudflareResult.actions.length, 2);
+assert.match(cloudflareResult.actions[0].label, /Bikash/);
+// Nothing changes before approval.
+assert.equal(profile.peopleDebts[1].planned, 20000);
+assert.equal(profile.emergencyFund, 10000);
+// After approval: plan change applies now, cash move queues for salary.
+const appliedProfile = sanitizeProfile(profile);
+const applyResult = applyAiActions(
+  appliedProfile, cloudflareResult.actions, timeline, { queueAfterSalary: true },
+);
+assert.equal(appliedProfile.peopleDebts[1].planned, 30000);
+assert.equal(appliedProfile.emergencyFund, 10000);
+assert.equal(applyResult.appliedLabels.length, 1);
+assert.equal(applyResult.queuedActions.length, 1);
+// When salary is marked done, queued action auto-applies.
+appliedProfile.currentCash += appliedProfile.salary;
+const queuedResult = applyAiActions(
+  appliedProfile,
+  applyResult.queuedActions.map((a) => ({ ...a, timing: "now" })),
+  timeline,
+  { fromQueue: true },
+);
+assert.equal(queuedResult.appliedLabels.length, 1);
+assert.equal(appliedProfile.emergencyFund, 15000);
 
 // Direct Mistral mode uses Bearer key and restores names.
-const mistralAnswer = await askAiAdvisor({
+const mistralResult = await askAiAdvisor({
   settings: { provider: "mistral", mistralApiKey: "test-key" },
   question: "When should I clear Bikash?",
   profile, calc, timeline,
@@ -76,11 +111,15 @@ const mistralAnswer = await askAiAdvisor({
     assert.equal(body.model, "mistral-small-latest");
     assert.equal(JSON.stringify(body).includes("Bikash"), false);
     return jsonResponse({
-      choices: [{ message: { content: "Person 2 has Rs. 10,000 remaining." } }],
+      choices: [{ message: { content: JSON.stringify({
+        answer: "Person 2 has Rs. 10,000 remaining after planned payment.",
+        actions: [{ type: "add_spend", amount: 2000, category: "Food", note: "lunch", timing: "now" }],
+      }) } }],
     });
   },
 });
-assert.match(mistralAnswer, /Bikash has/);
+assert.match(mistralResult.answer, /Bikash has/);
+assert.equal(mistralResult.actions[0].type, "add_spend");
 
 // Mistral Free mode 402 becomes a clear message.
 await assert.rejects(
@@ -97,7 +136,7 @@ const health = await testAiConnection({
   provider: "cloudflare",
   workerUrl: "https://finance-advisor.example.workers.dev",
 }, async () => jsonResponse({
-  ok: true, model: "@cf/mistralai/mistral-small-3.1-24b-instruct",
+  ok: true, model: "@cf/openai/gpt-oss-120b",
 }));
 assert.match(health, /Worker connected/);
 
@@ -109,5 +148,16 @@ await assert.rejects(
   }, async () => jsonResponse({ error: "Workers AI binding missing. Add a binding named AI." }, 500)),
   /binding named AI/,
 );
+
+// JSON parsing and invalid action filtering.
+assert.deepEqual(
+  parseAiAdvisorResponse('```json\n{"answer":"Hi","actions":[]}\n```'),
+  { answer: "Hi", actions: [] },
+);
+assert.equal(sanitizeAiActions([
+  { type: "set_field", field: "password", value: 1 },
+  { type: "move_to_emergency", amount: 999999, timing: "now" },
+  { type: "set_field", field: "eatingOut", value: 1500, timing: "now" },
+], profile, timeline).length, 1);
 
 console.log("All AI advisor tests passed.");

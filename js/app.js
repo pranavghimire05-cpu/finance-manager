@@ -6,11 +6,13 @@ import {
 } from "./finance.js";
 import { QUICK_QUESTIONS, advisorOpening, advisorReply } from "./advisor.js";
 import {
-  askAiAdvisor, loadAiSettings, saveAiSettings, testAiConnection,
+  applyAiActions, askAiAdvisor, loadAiSettings, sanitizeStoredAiActions,
+  saveAiSettings, testAiConnection,
 } from "./ai-advisor.js";
 
 const STORAGE_KEY = "finance-manager-profile-v1";
 const CHAT_KEY = "finance-manager-chat-v1";
+const PENDING_AI_KEY = "finance-manager-pending-ai-actions-v1";
 const app = document.getElementById("app");
 const toastEl = document.getElementById("toast");
 const importInput = document.getElementById("import-file");
@@ -41,7 +43,18 @@ function loadMessages() {
     const saved = JSON.parse(localStorage.getItem(CHAT_KEY) || "[]");
     if (Array.isArray(saved)) {
       return saved.slice(-50).filter((m) => m && typeof m.text === "string")
-        .map((m) => ({ role: m.role === "user" ? "user" : "advisor", text: m.text.slice(0, 4000) }));
+        .map((m) => {
+          const actions = sanitizeStoredAiActions(m.actions);
+          return {
+            role: m.role === "user" ? "user" : "advisor",
+            text: m.text.slice(0, 4000),
+            ...(actions.length ? {
+              actions,
+              actionStatus: ["pending", "applied", "dismissed"].includes(m.actionStatus)
+                ? m.actionStatus : "pending",
+            } : {}),
+          };
+        });
     }
   } catch { /* ignore */ }
   return [];
@@ -53,6 +66,18 @@ function save() {
 }
 function saveMessages() {
   try { localStorage.setItem(CHAT_KEY, JSON.stringify(messages.slice(-50))); } catch { /* ignore */ }
+}
+function loadPendingAiActions() {
+  try {
+    return sanitizeStoredAiActions(JSON.parse(localStorage.getItem(PENDING_AI_KEY) || "[]"));
+  } catch { return []; }
+}
+function savePendingAiActions(actions) {
+  try {
+    const clean = sanitizeStoredAiActions(actions);
+    if (clean.length) localStorage.setItem(PENDING_AI_KEY, JSON.stringify(clean));
+    else localStorage.removeItem(PENDING_AI_KEY);
+  } catch { /* ignore */ }
 }
 function toast(message) {
   toastEl.textContent = message;
@@ -466,7 +491,7 @@ function bubbleText(textValue) {
   return esc(textValue).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
 }
 function aiProviderLabel() {
-  if (aiSettings.provider === "cloudflare") return "Free Mistral via Cloudflare";
+  if (aiSettings.provider === "cloudflare") return "Free AI via Cloudflare (GPT-OSS 120B)";
   if (aiSettings.provider === "mistral") return "Mistral API key";
   return "Local advisor";
 }
@@ -484,14 +509,14 @@ function renderAiSettings() {
       <label class="ai-field"><span>Cloudflare Worker URL</span>
         <input class="text-input" type="url" inputmode="url" autocomplete="off" spellcheck="false"
           data-ai-field="workerUrl" value="${esc(aiSettings.workerUrl)}"
-          placeholder="https://finance-advisor.your-name.workers.dev">
+          placeholder="https://finance-manager.your-name.workers.dev">
       </label>
       <label class="ai-field"><span>Advisor passcode</span>
         <input class="text-input" type="password" autocomplete="off"
           data-ai-field="workerPasscode" value="${esc(aiSettings.workerPasscode)}"
           placeholder="Same secret set in Cloudflare">
       </label>
-      <p class="small ai-note">Runs Mistral Small 3.1 24B on Cloudflare Workers AI free daily allowance. Setup is in <strong>worker/README.md</strong>.</p>`;
+      <p class="small ai-note">Runs GPT-OSS 120B, the strongest reasoning model on the Workers AI free plan, using the free daily allowance. Proposed updates change numbers only after you tap Apply update. Setup is in <strong>worker/README.md</strong>.</p>`;
   } else {
     const models = ["mistral-small-latest", "mistral-medium-latest", "mistral-large-latest"];
     if (!models.includes(aiSettings.mistralModel)) models.push(aiSettings.mistralModel);
@@ -517,7 +542,7 @@ function renderAiSettings() {
     ${aiSettingsOpen ? `<div class="ai-settings-body">
       <div class="segmented" role="group" aria-label="Advisor AI mode">
         ${modeButton("local", "Local")}
-        ${modeButton("cloudflare", "Free Mistral")}
+        ${modeButton("cloudflare", "Free AI")}
         ${modeButton("mistral", "Mistral key")}
       </div>
       ${fields}
@@ -538,22 +563,52 @@ function renderAdvisor(c, t) {
     saveMessages();
   }
   const subtitle = aiSettings.provider === "cloudflare"
-    ? "Mistral Small via your free Cloudflare Worker. Names are anonymized before sending."
+    ? "GPT-OSS 120B via your free Cloudflare Worker. Names are anonymized before sending."
     : aiSettings.provider === "mistral"
       ? "Mistral API using your saved key. Names are anonymized before sending."
       : "Local advisor. Answers use your live numbers and work offline.";
+  const pendingAiCount = loadPendingAiActions().length;
+  const chatHtml = messages.map((m, index) => {
+    if (m.role === "user" || !m.actions?.length) {
+      return `<div class="bubble ${m.role}">${bubbleText(m.text)}</div>`;
+    }
+    const status = m.actionStatus || "pending";
+    return `<div class="message-wrap advisor">
+      <div class="bubble advisor">${bubbleText(m.text)}</div>
+      <div class="ai-action-card">
+        <strong>Proposed update</strong>
+        <ul>${m.actions.map((a) => `<li>${esc(a.label)}</li>`).join("")}</ul>
+        ${status === "pending" ? `<p class="small">Check these numbers. Nothing changes until you tap Apply update.</p>
+        <div class="btn-row ai-apply-row">
+          <button type="button" class="btn btn-primary" data-action="apply-ai-actions"
+            data-message-index="${index}">Apply update</button>
+          <button type="button" class="btn btn-soft" data-action="dismiss-ai-actions"
+            data-message-index="${index}">Dismiss</button>
+        </div>` : `<p class="ai-action-status">${status === "applied"
+          ? "Approved. Numbers updated or queued for after salary."
+          : "Dismissed. No numbers changed."}</p>`}
+      </div>
+    </div>`;
+  }).join("");
   return `<main class="advisor-main">
     <h1>Advisor</h1>
     <p class="subtitle">${subtitle}</p>
     ${renderAiSettings()}
+    ${pendingAiCount ? `<div class="ai-pending-note">
+      <span><strong>${pendingAiCount} approved AI update${pendingAiCount === 1 ? "" : "s"}</strong>
+      will auto-apply when you mark Salary done.</span>
+      <button type="button" class="text-btn" data-action="cancel-pending-ai">Cancel</button>
+    </div>` : ""}
     <div class="chips" aria-label="Quick questions">
+      ${aiSettings.provider !== "local" ? `<button type="button" class="chip" data-action="chip"
+        data-question="Suggest updates to my plan and prepare them for my approval">Suggest plan updates</button>` : ""}
       ${QUICK_QUESTIONS.map((q) => `<button type="button" class="chip" data-action="chip" data-question="${esc(q)}">${esc(q)}</button>`).join("")}
       ${t.people.filter((d) => d.name).map((d) =>
         `<button type="button" class="chip" data-action="chip" data-question="When should I clear ${esc(d.name)}?">Clear ${esc(d.name)}?</button>`).join("")}
     </div>
     <div class="chat" id="chat" aria-live="polite">
-      ${messages.map((m) => `<div class="bubble ${m.role}">${bubbleText(m.text)}</div>`).join("")}
-      ${advisorTyping ? `<div class="bubble advisor typing">${aiSettings.provider === "local" ? "Thinking…" : "Asking Mistral…"}</div>` : ""}
+      ${chatHtml}
+      ${advisorTyping ? `<div class="bubble advisor typing">${aiSettings.provider === "local" ? "Thinking…" : "Asking AI…"}</div>` : ""}
     </div>
     <p class="small mt-16">General education from your numbers, not personal financial advice.
       <button type="button" data-action="clear-chat" class="text-btn">Clear chat</button></p>
@@ -561,7 +616,7 @@ function renderAdvisor(c, t) {
   <div class="chat-bar">
     <form class="chat-form" id="chat-form">
       <input type="text" name="question" maxlength="500" autocomplete="off"
-        placeholder="Ask: Can I afford 10k?" aria-label="Ask the finance advisor">
+        placeholder="Ask, or say: I spent Rs. 2,000 on food" aria-label="Ask the finance advisor">
       <button type="submit" class="send-btn" aria-label="Send question">${icon("send")}</button>
     </form>
   </div>`;
@@ -705,7 +760,7 @@ function markEventDone(button) {
   const amount = Number(button.dataset.amount) || 0;
   const eventDate = parseISODate(button.dataset.date);
   const person = profile.peopleDebts.find((d) => d.id === button.dataset.personId);
-  const label = kind === "rent" ? `Rent ${fmt(amount)} paid`
+  let label = kind === "rent" ? `Rent ${fmt(amount)} paid`
     : kind === "salary" ? `Salary ${fmt(amount)} received`
     : `${fmt(amount)} paid to ${person?.name || "person"}`;
   if (!window.confirm(`Mark done: ${label}? Cash will update.`)) return;
@@ -714,8 +769,25 @@ function markEventDone(button) {
     profile.currentCash -= profile.rent;
     profile.rentNextOverride = isoDate(monthlyAfter(profile.rentDay, eventDate));
   } else if (kind === "salary") {
+    const timelineBeforeSalary = computeTimeline(profile);
     profile.currentCash += profile.salary + profile.otherIncome;
     profile.salaryNextOverride = isoDate(monthlyAfter(profile.payday, eventDate));
+    const pending = loadPendingAiActions();
+    if (pending.length) {
+      const result = applyAiActions(
+        profile,
+        pending.map((a) => ({ ...a, timing: "now" })),
+        timelineBeforeSalary,
+        { fromQueue: true },
+      );
+      savePendingAiActions(result.skippedActions);
+      if (result.appliedLabels.length) {
+        label += `. ${result.appliedLabels.length} approved AI update${result.appliedLabels.length === 1 ? "" : "s"} auto-applied`;
+      }
+      if (result.skippedLabels.length) {
+        advisorNotice = `Some queued AI updates could not apply: ${result.skippedLabels.join("; ")}`;
+      }
+    }
   } else if (person && kind === "repay") {
     profile.currentCash -= clamp(person.planned, 0, person.borrowed);
     const remaining = Math.max(0, person.borrowed - clamp(person.planned, 0, person.borrowed));
@@ -737,12 +809,44 @@ function markEventDone(button) {
   toast(`${label}. Cash is now ${fmt(profile.currentCash)}.`);
 }
 
+function applyAiMessage(index) {
+  const message = messages[index];
+  if (!message?.actions?.length || message.actionStatus !== "pending") return;
+  const { t } = calcAll();
+  const result = applyAiActions(profile, message.actions, t, { queueAfterSalary: true });
+  if (!result.appliedLabels.length && !result.queuedLabels.length) {
+    advisorNotice = result.skippedLabels.length
+      ? `Could not apply: ${result.skippedLabels.join("; ")}`
+      : "Could not apply that update. Check the numbers in Edit.";
+    render();
+    return;
+  }
+  if (result.queuedActions.length) {
+    savePendingAiActions([...loadPendingAiActions(), ...result.queuedActions]);
+  }
+  message.actionStatus = "applied";
+  advisorNotice = result.skippedLabels.length
+    ? `Some items were skipped: ${result.skippedLabels.join("; ")}` : "";
+  save();
+  saveMessages();
+  render();
+  const parts = [];
+  if (result.appliedLabels.length) {
+    parts.push(`${result.appliedLabels.length} number${result.appliedLabels.length === 1 ? "" : "s"} updated`);
+  }
+  if (result.queuedLabels.length) {
+    parts.push(`${result.queuedLabels.length} will auto-apply after salary`);
+  }
+  toast(parts.join(". "));
+}
+
 function exportBackup() {
   const backup = {
     app: "finance-manager",
     version: 1,
     exportedAt: new Date().toISOString(),
     profile,
+    pendingAiActions: loadPendingAiActions(),
   };
   const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -762,6 +866,7 @@ async function importBackup(file) {
     }
     if (!window.confirm("Replace current data with this backup?")) return;
     profile = sanitizeProfile(parsed);
+    savePendingAiActions(parsed.pendingAiActions || []);
     profile.onboarded = true;
     save();
     messages = [];
@@ -790,11 +895,12 @@ async function sendToAdvisor(question) {
   const { c, t } = calcAll();
   try {
     let answer;
+    let actions = [];
     if (aiSettings.provider === "local") {
       await new Promise((resolve) => window.setTimeout(resolve, 350));
       answer = advisorReply(clean, profile, c, t);
     } else {
-      answer = await askAiAdvisor({
+      const result = await askAiAdvisor({
         settings: aiSettings,
         question: clean,
         profile,
@@ -802,8 +908,14 @@ async function sendToAdvisor(question) {
         timeline: t,
         history,
       });
+      answer = result.answer;
+      actions = result.actions || [];
     }
-    messages.push({ role: "advisor", text: answer });
+    messages.push({
+      role: "advisor",
+      text: answer,
+      ...(actions.length ? { actions, actionStatus: "pending" } : {}),
+    });
   } catch (error) {
     advisorNotice = "AI failed, so the local advisor answered instead.";
     messages.push({
@@ -856,15 +968,17 @@ document.addEventListener("click", (event) => {
   } else if (action === "setup-finish") {
     profile.onboarded = true; tab = "plan"; save(); render(); window.scrollTo({ top: 0 });
   } else if (action === "clear-sample") {
-    profile = clone(EMPTY_PROFILE); setupStep = 0; save(); render(); window.scrollTo({ top: 0 });
+    profile = clone(EMPTY_PROFILE); savePendingAiActions([]); setupStep = 0; save(); render(); window.scrollTo({ top: 0 });
   } else if (action === "load-sample") {
     if (window.confirm("Replace current data with sample data?")) {
       profile = clone(SAMPLE_PROFILE); profile.onboarded = true;
+      savePendingAiActions([]);
       messages = []; saveMessages(); save(); tab = "plan"; render();
     }
   } else if (action === "clear-all") {
     if (window.confirm("Clear all data on this device? Export a backup first if you need it.")) {
-      profile = clone(EMPTY_PROFILE); messages = []; saveMessages();
+      profile = clone(EMPTY_PROFILE); savePendingAiActions([]);
+      messages = []; saveMessages();
       aiSettings = saveAiSettings({ provider: "local" });
       advisorNotice = "";
       setupStep = 0; save(); render(); window.scrollTo({ top: 0 });
@@ -917,6 +1031,14 @@ document.addEventListener("click", (event) => {
     toast("AI secrets cleared.");
   } else if (action === "chip") {
     sendToAdvisor(button.dataset.question || "");
+  } else if (action === "apply-ai-actions") {
+    applyAiMessage(Number(button.dataset.messageIndex));
+  } else if (action === "dismiss-ai-actions") {
+    const message = messages[Number(button.dataset.messageIndex)];
+    if (message) message.actionStatus = "dismissed";
+    saveMessages(); render();
+  } else if (action === "cancel-pending-ai") {
+    savePendingAiActions([]); render(); toast("Queued AI updates cancelled.");
   } else if (action === "clear-chat") {
     messages = []; saveMessages(); render();
   } else if (action === "install" && deferredInstall) {

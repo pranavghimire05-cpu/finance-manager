@@ -1,6 +1,6 @@
 // Offline support for GitHub Pages.
 // Network-first for code so updates arrive quickly, cache fallback offline.
-const CACHE = "finance-manager-v2";
+const CACHE = "finance-manager-v3";
 const CORE_ASSETS = [
   "./",
   "./index.html",

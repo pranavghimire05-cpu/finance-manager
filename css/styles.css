@@ -353,3 +353,24 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
   margin: 12px 0 0; padding: 11px 12px; border-radius: 12px;
   background: var(--surface-2); color: var(--muted);
 }
+
+/* AI proposed updates */
+.message-wrap { display: flex; flex-direction: column; gap: 8px; align-self: flex-start; max-width: 88%; }
+.message-wrap .bubble { max-width: 100%; align-self: stretch; }
+.ai-action-card {
+  background: var(--surface-2, #1d2733);
+  border: 1px solid var(--border, #2b3a4a);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+.ai-action-card ul { margin: 8px 0; padding-left: 18px; }
+.ai-action-card li { margin: 4px 0; }
+.ai-apply-row { margin-top: 10px; }
+.ai-action-status { margin: 8px 0 0; font-size: 13px; opacity: 0.85; }
+.ai-pending-note {
+  display: flex; justify-content: space-between; gap: 12px; align-items: center;
+  background: var(--surface-2, #1d2733);
+  border: 1px solid var(--border, #2b3a4a);
+  border-radius: 14px; padding: 10px 14px; margin: 12px 0;
+  font-size: 14px;
+}

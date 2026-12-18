@@ -27,9 +27,11 @@ Cash now Rs. 40,000
 - **Advisor**: chat that answers from your live numbers. Ask
   "Can I afford 10k?", "How much will I have next month?",
   "When should I clear [name]?", or "What should I do on salary day?"
-  Three modes: **Local** (offline, default), **Free Mistral** (Mistral
-  Small 3.1 24B on Cloudflare Workers AI through your own Worker), and
-  **Mistral key** (direct Mistral API, paid). If AI fails, the local
+  Three modes: **Local** (offline, default), **Free AI** (GPT-OSS 120B
+  on Cloudflare Workers AI through your own Worker), and **Mistral key**
+  (direct Mistral API, paid). In AI modes the advisor can propose number
+  updates; nothing changes until you tap **Apply update**. After-salary
+  updates auto-apply when you mark Salary done. If AI fails, the local
   advisor answers automatically.
 - **Invest**: save/invest split by risk profile, emergency fund priority,
   SIP projection, and EMI loans in avalanche order (highest interest first).
@@ -52,25 +54,41 @@ Sample data shown. In Local mode your real data never leaves your device.
 In AI modes only the anonymized snapshot described above is sent.
 
 
-## Free Mistral advisor setup
+## Free AI advisor setup (GPT-OSS 120B)
 
-Mistral's own Free mode currently includes **no API usage**: a direct
-Mistral API key returns HTTP 402 until prepaid credits/pay-as-you-go or a
-paid plan is enabled. So the free path uses the same Mistral family through
-Cloudflare Workers AI:
+The free path uses **GPT-OSS 120B** (`@cf/openai/gpt-oss-120b`) on
+Cloudflare Workers AI. It is the strongest reasoning model available on
+the Workers Free plan; newer frontier models there require Workers Paid
+or prepaid credits. No card and no API key are needed.
 
-1. Deploy the Worker in [`worker/`](worker/README.md). It runs
-   `@cf/mistralai/mistral-small-3.1-24b-instruct`.
-2. Add the Workers AI binding named `AI`.
-3. Set `ALLOWED_ORIGINS` to your GitHub Pages origin, for example
-   `https://YOUR_USERNAME.github.io`, and set a secret
-   `ADVISOR_PASSCODE`.
-4. In the app open **Advisor > AI settings > Free Mistral**, paste the
+If your Worker is already deployed from GitHub, just push this code to
+`main`, wait for Cloudflare to redeploy, then open
+**Advisor > AI settings > Free AI** and tap **Test connection**.
+
+New setup:
+
+1. Edit `worker/wrangler.toml`: set `ALLOWED_ORIGINS` to your GitHub Pages
+   origin, for example `https://YOUR_USERNAME.github.io` (no repo path).
+2. In Cloudflare go to **Workers & Pages > Create application > GitHub**
+   and select this repository.
+3. Set Root directory to `worker`, leave Build command blank, and set
+   Deploy command to `npx wrangler deploy`. The Workers AI binding named
+   `AI` is already in `worker/wrangler.toml`.
+4. After deploy, add `ADVISOR_PASSCODE` as a Cloudflare secret. Do not put
+   it in GitHub.
+5. In the app open **Advisor > AI settings > Free AI**, paste the
    `*.workers.dev` URL and passcode, then **Test connection**.
 
-Cloudflare Workers AI includes 10,000 Neurons/day free, roughly 130-200
-short advisor answers/day for this model. Full dashboard and CLI steps are
-in [`worker/README.md`](worker/README.md).
+Cloudflare Workers AI includes 10,000 Neurons/day free, roughly 80-120
+advisor answers/day with this model.
+
+### AI proposed updates
+
+Ask `Suggest plan updates`, or tell it `I spent Rs. 2,000 on food`.
+The AI shows a **Proposed update** card. Tap **Apply update** to change
+the numbers, or **Dismiss** to change nothing. Updates marked
+**After salary** auto-apply when you mark Salary done on Timeline.
+Full steps and examples are in [`worker/README.md`](worker/README.md).
 
 ### Direct Mistral API key mode
 
@@ -140,13 +158,14 @@ JavaScript modules, so use a local server or GitHub Pages.
 
 ```bash
 npm test
-# finance + AI advisor tests
+# finance + AI advisor + Worker tests
 ```
 
 Tests cover the timeline math (rent before salary, repayments, reserves),
 amount parsing (`10k`, `1.5 lakh`), local advisor answers, EMI simulation,
-AI snapshot anonymization, Worker URL handling, Cloudflare/Mistral request
-shapes, and Mistral HTTP 402 handling.
+AI snapshot anonymization, proposed-update validation/apply/queue logic,
+Worker URL handling, Cloudflare/Mistral request shapes, and Mistral
+HTTP 402 handling.
 
 ## Project structure
 
@@ -155,9 +174,9 @@ index.html               App shell, meta tags, CSP
 css/styles.css           Dark iOS-style UI, safe areas, reduced motion
 js/finance.js            Pure finance logic: timeline, score, EMI, parsing
 js/advisor.js            Local chat advisor engine using live numbers
-js/ai-advisor.js         Optional Cloudflare/Mistral AI client + anonymization
+js/ai-advisor.js         AI client, anonymization, proposed updates
 js/app.js                UI rendering, storage, import/export, actions
-worker/src/index.js      Cloudflare Worker running free Mistral Small
+worker/src/index.js      Cloudflare Worker running GPT-OSS 120B
 worker/README.md         Free AI setup, passcode, troubleshooting
 manifest.webmanifest     PWA install metadata
 sw.js                    Service worker: offline cache, fast updates
