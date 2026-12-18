@@ -1,0 +1,13 @@
+{
+  "name": "finance-manager",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Private offline-first finance planner for salary, rent, repayments, saving and investing.",
+  "scripts": {
+    "test": "node tests/finance.test.mjs",
+    "check": "node --check js/app.js && node --check js/finance.js && node --check js/advisor.js && node --check sw.js && node tests/finance.test.mjs",
+    "start": "python3 -m http.server 8080"
+  },
+  "license": "MIT"
+}
