@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Finance Manager Pro: Plan, Insights and AI Agent</title>
+  <meta name="description" content="A private, offline-first finance app with optional AI advisor that plans cash around salary day, rent day, money borrowed from people, expenses, saving and investing.">
+  <meta name="theme-color" content="#05080b">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Finance">
+  <meta property="og:title" content="Finance Manager">
+  <meta property="og:description" content="Plan salary, rent, repayments, saving and investing on one cash timeline.">
+  <meta property="og:type" content="website">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self' https://api.mistral.ai https://*.workers.dev http://localhost:* http://127.0.0.1:*; manifest-src 'self'; base-uri 'self'; form-action 'self'">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/favicon-64.png" sizes="64x64" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/styles.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <canvas id="bg" aria-hidden="true"></canvas>
+  <a class="skip-link" href="#app">Skip to app</a>
+  <div class="shell" id="app" aria-live="polite"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <input class="hidden" id="import-csv-file" type="file" accept=".csv,text/csv,text/plain" aria-label="Import past spending CSV">
+  <input class="hidden" id="import-file" type="file" accept="application/json,.json" aria-label="Import finance backup">
+  <noscript>
+    <div class="shell"><main>
+      <h1>Finance Manager</h1>
+      <p class="subtitle">This app needs JavaScript enabled to calculate your plan.</p>
+    </main></div>
+  </noscript>
+</body>
+</html>

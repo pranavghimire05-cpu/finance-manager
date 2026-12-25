@@ -1,0 +1,30 @@
+name = "finance-manager"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Keep variables you set in the Cloudflare dashboard when you deploy from here,
+# so a deploy never silently wipes them. Remove this once everything non-secret
+# lives in this file.
+keep_vars = true
+
+# Request logs in the dashboard help when the AI says "unavailable".
+[observability]
+enabled = true
+
+# Free path (/advisor): GPT-OSS 120B on Workers AI.
+[ai]
+binding = "AI"
+
+[vars]
+# Only your GitHub Pages origin may call this Worker from a browser.
+# Change this if you fork the app to a different GitHub username/repo host.
+ALLOWED_ORIGINS = "https://pranavghimire05-cpu.github.io"
+# Max reply tokens for the Claude and Gemini agents (raise if answers get cut off).
+AGENT_MAX_TOKENS = "8192"
+
+# SECRETS are never stored in this file. Set each one once, then redeploy:
+#   npx wrangler secret put ADVISOR_PASSCODE    long random string, also typed in the app
+#   npx wrangler secret put GEMINI_API_KEY      Gemini agent (/gemini, /gemini-test, /gemini-models)
+#   npx wrangler secret put ANTHROPIC_API_KEY   Claude agent (/agent), optional
+# Routes: GET /health, POST /advisor, POST /agent, POST /gemini, POST /gemini-test, GET /gemini-models

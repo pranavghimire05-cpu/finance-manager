@@ -1,0 +1,22 @@
+# Personal finance backups must never be committed
+finance-manager-backup.json
+finance-manager-my-data.json
+*-backup.json
+*-my-data.json
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs and dependencies (this app has no build dependencies)
+node_modules/
+*.log
+
+# AI / Cloudflare secrets must never be committed
+.dev.vars
+worker/.dev.vars
+.wrangler/
+worker/.wrangler/
+*.secret
